@@ -3,6 +3,21 @@
 Versions follow this rule: a bug or security fix increments `0.0.X`, and new functionality
 or new platform support increments `0.X.0`.
 
+## [Unreleased]
+
+### Fixed
+
+- `@FastDiff` now rejects a `protected` property, whether declared on the class or inherited from
+  a superclass, with the same "cannot read" diagnostic and `@DiffIgnore` hint as a `private` one.
+  It previously generated code that failed to compile with "Cannot access ... it is protected".
+  An `override` with no visibility modifier is treated as protected when the property it overrides
+  is, matching Kotlin's own rule.
+
+### Changed
+
+- Source directories now follow the `dev.omakasekim.boron` package names instead of the old
+  `dev/aetherx86` paths.
+
 ## [0.3.0] - 2026-11-26
 
 ### Added
