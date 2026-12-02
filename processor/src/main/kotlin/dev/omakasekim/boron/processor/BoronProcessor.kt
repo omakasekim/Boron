@@ -116,6 +116,25 @@ class BoronProcessor(
         return if (internal) KModifier.INTERNAL else KModifier.PUBLIC
     }
 
+    /**
+     * The visibility Kotlin actually gives a property. An override with no visibility modifier
+     * keeps the visibility of the property it overrides, so `override val x` of a
+     * `protected abstract val x` is protected even though nothing on it says so.
+     */
+    private fun KSPropertyDeclaration.effectiveVisibility(): Visibility {
+        var current: KSPropertyDeclaration = this
+        var steps = 0
+        while (steps++ < 64) {
+            val explicit = current.modifiers.any {
+                it == Modifier.PUBLIC || it == Modifier.INTERNAL ||
+                    it == Modifier.PROTECTED || it == Modifier.PRIVATE
+            }
+            if (explicit || Modifier.OVERRIDE !in current.modifiers) return current.getVisibility()
+            current = current.findOverridee() ?: return current.getVisibility()
+        }
+        return current.getVisibility()
+    }
+
     /** Flattens nesting into one name, so `Outer.Inner` becomes `Outer_Inner`. */
     private fun KSClassDeclaration.flatName(): String =
         toClassName().simpleNames.joinToString("_")
@@ -177,9 +196,17 @@ class BoronProcessor(
             )
         }
         for (property in properties) {
-            if (property.isPrivate()) {
+            // The generated functions are top-level extensions, so they can read only what any
+            // code in the module could: a protected property, declared here or inherited, is as
+            // unreachable as a private one.
+            val hidden = when {
+                property.isPrivate() -> "private"
+                property.effectiveVisibility() == Visibility.PROTECTED -> "protected"
+                else -> null
+            }
+            if (hidden != null) {
                 throw Rejected(
-                    "generated code cannot read the private property " +
+                    "generated code cannot read the $hidden property " +
                         "${property.simpleName.asString()}. Annotate it with @DiffIgnore to skip it",
                     property,
                 )

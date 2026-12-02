@@ -72,6 +72,39 @@ class ProcessorTest {
     }
 
     @Test
+    fun fastDiffRejectsPropertiesGeneratedCodeCannotRead() {
+        // A protected property, declared here or inherited, is out of reach of the generated
+        // top-level extension functions, exactly like a private one.
+        assertRejected(
+            "@FastDiff open class P(protected val hidden: Int, val shown: Int)",
+            "protected property hidden",
+            "@DiffIgnore",
+        )
+        assertRejected(
+            "abstract class Base { protected abstract val secret: Int }\n" +
+                "@FastDiff class Child(override val secret: Int) : Base()",
+            "secret",
+        )
+        assertRejected(
+            "open class Base(protected val inherited: Int)\n" +
+                "@FastDiff class Child(val own: Int) : Base(own)",
+            "protected property inherited",
+            "@DiffIgnore",
+        )
+        // A private property of a superclass is not visible from the subclass at all, so it is not
+        // one of its properties and is simply not compared.
+        assertAccepted(
+            "open class Base(private val p: Int)\n" +
+                "@FastDiff class Child(val own: Int) : Base(own)",
+        )
+        // Overriding with public visibility makes the property readable again.
+        assertAccepted(
+            "abstract class Base { protected abstract val secret: Int }\n" +
+                "@FastDiff class Child(public override val secret: Int) : Base()",
+        )
+    }
+
+    @Test
     fun fastDiffRejectsPrivateClasses() {
         assertRejected("@FastDiff private class Hidden(val x: Int)", "Hidden", "public or internal")
         assertRejected(
