@@ -21,7 +21,7 @@ dependencies {
     implementation("com.squareup:kotlinpoet-ksp:2.4.0")
     testImplementation(kotlin("test"))
     testImplementation(project(":annotations"))
-    testImplementation("dev.zacsweers.kctfork:ksp:0.14.0")
+    testImplementation("dev.zacsweers.kctfork:ksp:0.15.0")
     testRuntimeOnly("com.google.devtools.ksp:symbol-processing-aa-embeddable:2.3.14")
     testRuntimeOnly("com.google.devtools.ksp:symbol-processing-common-deps:2.3.14")
 }
