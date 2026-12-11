@@ -1,6 +1,6 @@
 plugins {
-    kotlin("jvm") version "2.4.21" apply false
-    id("com.google.devtools.ksp") version "2.3.14" apply false
+    kotlin("jvm") version "2.5.0" apply false
+    id("com.google.devtools.ksp") version "2.3.15" apply false
 }
 
 allprojects {
