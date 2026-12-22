@@ -61,6 +61,40 @@ class ProcessorTest {
     }
 
     @Test
+    fun bitpackAcceptsPropertiesNamedWithKeywords() {
+        // Kotlin keywords are legal property names in backticks. Generated code must escape them
+        // wherever it names the property, not only in the getter.
+        val result = compile(
+            """
+            enum class Mode { A, B, C }
+            @Bitpack data class Pos(@Bits(4) val `val`: Int)
+            @Bitpack data class K(
+                @Bits(3) val `in`: Int,
+                val `is`: Boolean,
+                @Bits(5, signed = true) val `fun`: Int,
+                val `object`: Mode?,
+                @Bits(4) val `when`: UInt,
+                val `class`: Pos,
+            )
+            fun roundTrip(): String {
+                val k = K(5, true, -9, Mode.C, 9u, Pos(7))
+                val packed = k.pack()
+                check(packed.unpack() == k) { "unpack" }
+                check(packed.withIn(2).`in` == 2) { "setter" }
+                val error = runCatching { k.copy(`in` = 8).pack() }.exceptionOrNull()
+                check(error is IllegalArgumentException && "in must be in 0..7, but was 8" in error.message!!) {
+                    "range message: " + error?.message
+                }
+                return "ok"
+            }
+            """.trimIndent(),
+        )
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
+        val holder = result.classLoader.loadClass("test.InputKt")
+        assertEquals("ok", holder.getMethod("roundTrip").invoke(null))
+    }
+
+    @Test
     fun fastDiffRejectsWhatItCannotCompare() {
         assertRejected("@FastDiff class Empty", "at least one property")
         assertRejected("@FastDiff data class Ignored(@DiffIgnore val x: Int)", "at least one property")

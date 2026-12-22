@@ -3,10 +3,14 @@
 Versions follow this rule: a bug or security fix increments `0.0.X`, and new functionality
 or new platform support increments `0.X.0`.
 
-## [Unreleased]
+## [0.3.1] - 2026-12-22
 
 ### Fixed
 
+- `@Bitpack` now escapes properties named with a Kotlin keyword (for example `` val `in`: Int ``)
+  everywhere it refers to them. `unpack()`, `pack()`, the setters and the range checks wrote the bare
+  name before, so the generated file failed to compile with syntax errors. The range-check message is
+  unchanged (`in must be in 0..7, but was 8`). A new test compiles and round-trips such a class.
 - `@FastDiff` now rejects a `protected` property, whether declared on the class or inherited from
   a superclass, with the same "cannot read" diagnostic and `@DiffIgnore` hint as a `private` one.
   It previously generated code that failed to compile with "Cannot access ... it is protected".
@@ -15,6 +19,7 @@ or new platform support increments `0.X.0`.
 
 ### Changed
 
+- The README setup snippet now names Kotlin 2.5.0 and KSP 2.3.15, the versions Boron is built and tested with.
 - Source directories now follow the `dev.omakasekim.boron` package names instead of the old
   `dev/aetherx86` paths.
 

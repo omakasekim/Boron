@@ -5,6 +5,6 @@ plugins {
 
 allprojects {
     group = "dev.omakasekim.boron"
-    version = "0.3.0"
+    version = "0.3.1"
     repositories { mavenCentral() }
 }

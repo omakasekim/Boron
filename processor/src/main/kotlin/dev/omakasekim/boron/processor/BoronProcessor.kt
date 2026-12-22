@@ -752,8 +752,11 @@ class BoronProcessor(
         }
     }
 
-    /** The value widened to a Long. [value] is an expression with no spaces in it. */
-    private fun widen(field: Field, value: String): CodeBlock = when (field.kind) {
+    /**
+     * The value widened to a Long. [value] is an expression such as `value` or `this.x`, built
+     * with `%N` so a property named with a keyword stays escaped.
+     */
+    private fun widen(field: Field, value: CodeBlock): CodeBlock = when (field.kind) {
         Kind.BOOLEAN -> CodeBlock.of("(if·(%L)·1L·else·0L)", value)
         Kind.LONG -> CodeBlock.of("%L", value)
         Kind.CHAR -> CodeBlock.of("%L.code.toLong()", value)
@@ -773,7 +776,7 @@ class BoronProcessor(
     }
 
     /** Statements that reject a value the field cannot represent. Empty if all values fit. */
-    private fun rangeCheck(field: Field, value: String): CodeBlock {
+    private fun rangeCheck(field: Field, value: CodeBlock): CodeBlock {
         val builder = CodeBlock.builder()
         if (!field.kind.integral || field.bits >= field.kind.typeWidth) {
             return builder.build()
@@ -791,9 +794,10 @@ class BoronProcessor(
         val wide = widen(field, value)
         builder.beginControlFlow("if·(%L·<·%LL·||·%L·>·%LL)", wide, low, wide, high)
         builder.addStatement(
-            "throw·%T(%P)",
+            "throw·%T(%S·+·%L)",
             ClassName("kotlin", "IllegalArgumentException"),
-            "${field.name} must be in $low..$high, but was \${$value}",
+            "${field.name} must be in $low..$high, but was ",
+            value,
         )
         builder.endControlFlow()
         return builder.build()
@@ -865,13 +869,13 @@ class BoronProcessor(
             val setter = FunSpec.builder(field.setterName)
                 .addParameter("value", field.typeName)
                 .returns(packed)
-                .addCode(rangeCheck(field, "value"))
+                .addCode(rangeCheck(field, VALUE))
             setter.addStatement(
                 "return·%T((raw·and·(%L·shl·%L).inv())·or·((%L·and·%L)·shl·%L))",
                 packed,
                 field.mask,
                 field.offset,
-                widen(field, "value"),
+                widen(field, VALUE),
                 field.mask,
                 field.offset,
             )
@@ -919,7 +923,7 @@ class BoronProcessor(
             .addStatement(
                 "return %T(%L)",
                 className,
-                fields.joinToString(", ") { "${it.name} = ${it.name}" },
+                fields.map { CodeBlock.of("%N·=·%N", it.name, it.name) }.joinToCode(", "),
             )
         type.addFunction(unpack.build())
 
@@ -1012,11 +1016,11 @@ class BoronProcessor(
             .receiver(className)
             .returns(packed)
             .addKdoc("Packs this value. Throws if a property does not fit in its declared width.\n")
-        for (field in fields) pack.addCode(rangeCheck(field, "this.${field.name}"))
+        for (field in fields) pack.addCode(rangeCheck(field, CodeBlock.of("this.%N", field.name)))
         val parts = fields.map { field ->
             CodeBlock.of(
                 "((%L·and·%L)·shl·%L)",
-                widen(field, "this.${field.name}"),
+                widen(field, CodeBlock.of("this.%N", field.name)),
                 field.mask,
                 field.offset,
             )
@@ -1042,6 +1046,7 @@ class BoronProcessor(
     }
 
     private companion object {
+        val VALUE: CodeBlock = CodeBlock.of("value")
         val ARRAY_TYPES = setOf(
             "kotlin.Array",
             "kotlin.ByteArray",

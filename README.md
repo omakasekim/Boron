@@ -34,13 +34,13 @@ val cells = LongArray(1 shl 20)                 // a million particles, no objec
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.4.21"
-    id("com.google.devtools.ksp") version "2.3.14"
+    kotlin("jvm") version "2.5.0"
+    id("com.google.devtools.ksp") version "2.3.15"
 }
 
 dependencies {
-    implementation("dev.omakasekim.boron:boron-annotations:0.3.0")
-    ksp("dev.omakasekim.boron:boron-processor:0.3.0")
+    implementation("dev.omakasekim.boron:boron-annotations:0.3.1")
+    ksp("dev.omakasekim.boron:boron-processor:0.3.1")
 }
 ```
 
