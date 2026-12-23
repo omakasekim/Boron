@@ -39,8 +39,8 @@ plugins {
 }
 
 dependencies {
-    implementation("dev.omakasekim.boron:boron-annotations:0.3.1")
-    ksp("dev.omakasekim.boron:boron-processor:0.3.1")
+    implementation("dev.omakasekim.boron:boron-annotations:0.3.2")
+    ksp("dev.omakasekim.boron:boron-processor:0.3.2")
 }
 ```
 
