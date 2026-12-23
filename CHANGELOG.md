@@ -3,6 +3,26 @@
 Versions follow this rule: a bug or security fix increments `0.0.X`, and new functionality
 or new platform support increments `0.X.0`.
 
+## Unreleased
+
+### Fixed
+
+- `applyDiff` lost every `var` declared in the class body or inherited: `copy` starts those over, so
+  the result still differed from `other`, and values not in the mask were reset. They are now carried
+  across. A body property that generated code cannot assign is still left to the constructor.
+- `@property:Bits(n)` was ignored on enums and nested types, which silently changed the layout.
+- A huge `@Bits` on an enum wrapped around and passed the 64-bit check.
+- `@FastDiff` on a class with `in` or `out` type parameters, or with a member extension property,
+  generated code that did not compile. Extension properties are now left out of the diff.
+- A `$` in the name of a nested `@Bitpack` property broke the generated message.
+- `@Bitpack` on an `abstract`, `sealed` or `inner` class, `@Bitpack` on a `vararg`, `@FastDiff` on an
+  inner class of a generic class, and two classes that generate the same file are now reported at the
+  class, instead of failing in generated code or inside the processor.
+
+### Documentation
+
+- The nesting example said `Particle` takes 25 bits. It takes 24.
+
 ## [0.3.1] - 2026-12-22
 
 ### Fixed

@@ -38,6 +38,7 @@ import com.squareup.kotlinpoet.PropertySpec
 import com.squareup.kotlinpoet.STRING
 import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.TypeSpec
+import com.squareup.kotlinpoet.TypeVariableName
 import com.squareup.kotlinpoet.UNIT
 import com.squareup.kotlinpoet.joinToCode
 import com.squareup.kotlinpoet.ksp.addOriginatingKSFile
@@ -173,15 +174,33 @@ class BoronProcessor(
 
     // ---- FastDiff ----
 
+    /** An inner class also carries its outer class's type arguments, which the diff cannot name. */
+    private fun rejectInnerOfGeneric(declaration: KSClassDeclaration) {
+        var current = declaration
+        while (Modifier.INNER in current.modifiers) {
+            current = current.parentDeclaration as? KSClassDeclaration ?: return
+            if (current.typeParameters.isNotEmpty()) {
+                throw Rejected(
+                    "@FastDiff does not support an inner class of the generic class " +
+                        "${current.simpleName.asString()}. Make it a nested class instead",
+                    declaration,
+                )
+            }
+        }
+    }
+
     private fun generateDiff(declaration: KSClassDeclaration) {
         if (declaration.classKind != ClassKind.CLASS) {
             throw Rejected("@FastDiff only applies to classes", declaration)
         }
+        rejectInnerOfGeneric(declaration)
         val visibility = declaration.generatedVisibility()
         val properties = declaration.getAllProperties()
             .filter { property ->
                 val name = property.simpleName.asString()
-                !property.hasAnnotation(DIFF_IGNORE) &&
+                // `val Int.scaled` inside a class needs a second receiver, so it has no single value.
+                property.extensionReceiver == null &&
+                    !property.hasAnnotation(DIFF_IGNORE) &&
                     declaration.parameterAnnotation(name, DIFF_IGNORE) == null
             }
             .toList()
@@ -238,7 +257,11 @@ class BoronProcessor(
         }
 
         val resolver = declaration.typeParameters.toTypeParameterResolver()
-        val typeVariables = declaration.typeParameters.map { it.toTypeVariableName(resolver) }
+        val typeVariables = declaration.typeParameters.map { parameter ->
+            // `in` and `out` belong to the class. A function cannot declare them.
+            val variable = parameter.toTypeVariableName(resolver)
+            TypeVariableName(variable.name, variable.bounds)
+        }
         val className = declaration.toClassName()
         val selfType: TypeName = if (typeVariables.isEmpty()) {
             className
@@ -393,6 +416,8 @@ class BoronProcessor(
                 ?.mapNotNull { it.name?.asString() }
                 .orEmpty()
             val copyable = properties.filter { it.simpleName.asString() in constructorParameters }
+            // `copy` starts these over from their initializers, so they are carried across by hand.
+            val assignable = properties.filter { it !in copyable && it.canBeAssigned() }
             val apply = FunSpec.builder("applyDiff")
                 .addModifiers(visibility)
                 .addTypeVariables(typeVariables)
@@ -411,16 +436,50 @@ class BoronProcessor(
                     name, one, i, zero, name, name,
                 )
             }
-            apply.addCode(")\n")
+            if (assignable.isEmpty()) {
+                apply.addCode(")\n")
+            } else {
+                apply.beginControlFlow(").also·{·copy·->")
+                for (property in assignable) {
+                    val name = property.simpleName.asString()
+                    apply.addStatement(
+                        "copy.%N·=·if·(mask·and·(%L·shl·%L)·!=·%L)·other.%N·else·this.%N",
+                        name, one, properties.indexOf(property), zero, name, name,
+                    )
+                }
+                apply.endControlFlow()
+            }
             file?.let { apply.addOriginatingKSFile(it) }
             output.addFunction(apply.build())
         }
 
-        output.build().writeTo(
-            codeGenerator,
-            aggregating = false,
-            originatingKSFiles = listOfNotNull(file),
-        )
+        write(output.build(), declaration)
+    }
+
+    private fun write(output: FileSpec, declaration: KSClassDeclaration) {
+        try {
+            output.writeTo(
+                codeGenerator,
+                aggregating = false,
+                originatingKSFiles = listOfNotNull(declaration.containingFile),
+            )
+        } catch (_: FileAlreadyExistsException) {
+            throw nameTaken(output, declaration)
+        } catch (_: java.nio.file.FileAlreadyExistsException) {
+            throw nameTaken(output, declaration)
+        }
+    }
+
+    private fun nameTaken(output: FileSpec, declaration: KSClassDeclaration) = Rejected(
+        "${declaration.simpleName.asString()} would generate ${output.name}, which another class in this " +
+            "package already generates. Rename one of them",
+        declaration,
+    )
+
+    /** Whether generated code can assign the property, which takes a setter that it can see. */
+    private fun KSPropertyDeclaration.canBeAssigned(): Boolean {
+        val setterModifiers = setter?.modifiers.orEmpty()
+        return isMutable && Modifier.PRIVATE !in setterModifiers && Modifier.PROTECTED !in setterModifiers
     }
 
     /** Builds the expression deciding whether one property differs between `this` and `other`. */
@@ -486,6 +545,9 @@ class BoronProcessor(
         /** Kinds with negative values, which may be stored as two's complement. */
         val signable: Boolean get() = this == BYTE || this == SHORT || this == INT || this == LONG
     }
+
+    /** Keeps a `$` in a property name from starting a reference inside a generated string template. */
+    private fun String.templateSafe(): String = replace("$", "\${'$'}")
 
     private class Field(
         val name: String,
@@ -557,6 +619,15 @@ class BoronProcessor(
             throw Rejected("@Bitpack does not support generic classes", declaration)
         }
         val className = declaration.simpleName.asString()
+        val unbuildable = listOf(Modifier.ABSTRACT, Modifier.SEALED, Modifier.INNER)
+            .firstOrNull { it in declaration.modifiers }
+        if (unbuildable != null) {
+            throw Rejected(
+                "@Bitpack needs a class that unpack() can construct, but $className is " +
+                    unbuildable.name.lowercase(),
+                declaration,
+            )
+        }
         val constructor = declaration.primaryConstructor
             ?: throw Rejected("@Bitpack needs a primary constructor", declaration)
         val constructorVisibility = constructor.getVisibility()
@@ -579,8 +650,11 @@ class BoronProcessor(
                     parameter,
                 )
             }
+            if (parameter.isVararg) {
+                throw Rejected("@Bitpack property $name is a vararg, which has no fixed width", parameter)
+            }
             val property = declaration.getDeclaredProperties().firstOrNull { it.simpleName.asString() == name }
-            val propertyVisibility = property?.getVisibility()
+            val propertyVisibility = property?.effectiveVisibility()
             if (propertyVisibility == Visibility.PRIVATE || propertyVisibility == Visibility.PROTECTED) {
                 throw Rejected(
                     "generated code cannot read the ${propertyVisibility.name.lowercase()} property " +
@@ -595,7 +669,8 @@ class BoronProcessor(
                     "enum classes, which may be nullable, and other @Bitpack classes from this module",
                 parameter,
             )
-            val annotation = parameter.annotations.firstOrNull {
+            // `@property:Bits(5)` puts the annotation on the property instead of the parameter.
+            val annotation = (parameter.annotations + property?.annotations.orEmpty()).firstOrNull {
                 it.annotationType.resolve().declaration.qualifiedName?.asString() == BITS
             }
             val requested = annotation?.arguments?.firstOrNull { it.name?.asString() == "value" }?.value as? Int
@@ -703,13 +778,14 @@ class BoronProcessor(
                     node = parameter,
                 ),
             )
-            offset += bits
-            if (offset > 64) {
+            // Subtracting, because adding a huge width to the offset would wrap around.
+            if (bits > 64 - offset) {
                 throw Rejected(
                     "@Bitpack properties of $className need more than 64 bits",
                     parameter,
                 )
             }
+            offset += bits
         }
         if (fields.isEmpty()) throw Rejected("@Bitpack needs at least one property", declaration)
         return fields
@@ -902,7 +978,7 @@ class BoronProcessor(
                         .addStatement(
                             "throw·%T(%P)",
                             ClassName("kotlin", "IllegalArgumentException"),
-                            "${field.name} is ${field.bits} bits wide, but the packed value " +
+                            "${field.name.templateSafe()} is ${field.bits} bits wide, but the packed value " +
                                 "\${value.raw} sets bits beyond it",
                         )
                         .endControlFlow()
@@ -1038,11 +1114,7 @@ class BoronProcessor(
             .addFunction(pack.build())
             .addProperty(widthConstant)
             .build()
-            .writeTo(
-                codeGenerator,
-                aggregating = false,
-                originatingKSFiles = listOfNotNull(file),
-            )
+            .let { write(it, declaration) }
     }
 
     private companion object {

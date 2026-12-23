@@ -56,10 +56,10 @@ For `@FastDiff class Foo`:
 | `FooDiff.PROPERTY_NAME`, `ALL` | A constant for each property's bit, plus `ALL`. |
 | `FooDiff.count` / `has` / `hasAny` / `hasAll` / `forEach` | Zero-allocation count, flag checks, and `inline` iteration over changed property names. |
 | `FooDiff.names(mask)` | Property names as a `List<String>`, for logging. This one allocates. |
-| `Foo.applyDiff(other, mask)` | Data classes only: a copy holding `other`'s value for each set bit. |
+| `Foo.applyDiff(other, mask)` | Data classes only: a copy holding `other`'s value for each set bit. A `var` declared in the class body is carried across too; a body property that cannot be assigned keeps what the constructor gives it. |
 
 `@DiffIgnore` leaves a property out. Nested classes flatten their names, so `Outer.Inner` generates
-`Outer_InnerDiff`. Generic classes are supported.
+`Outer_InnerDiff`. Generic classes are supported, but not an inner class of a generic one.
 
 For `@Bitpack class Foo`:
 
@@ -104,7 +104,8 @@ other `@Bitpack` classes from the same module. A value too big for its field thr
 - A sample module runs the real processor in a real Gradle build, and its tests exercise the generated
   code, including layouts that use all 64 bits, sign extension at every width and random round trips.
 - Negative tests compile deliberately wrong programs through the real compiler and check the message.
-- Known bugs were injected into the generator on purpose, such as a dropped deferral, a missing range
+- `RobustnessTest` compiles and runs the examples of this README, and checks its table of messages.
+- In an earlier version, known bugs were injected into the generator on purpose, such as a dropped deferral, a missing range
   check, a lost sign extension and identity comparison of arrays. Each one made the suite fail.
 
 ## New in 0.2.0
@@ -143,7 +144,7 @@ data class Position(@Bits(10, signed = true) val x: Int, @Bits(10, signed = true
 
 @Bitpack
 data class Cell(
-    val particle: Particle,            // 25 bits, Particle's own width
+    val particle: Particle,            // 24 bits, Particle's own width
     @Bits(24) val spare: Position,     // 20 bits needed, 4 more reserved for growth
     val visible: Boolean,
 )
@@ -170,6 +171,8 @@ These now fail at the offending declaration, instead of as an error inside a gen
 | `@Bitpack data class P(@Bits(3) private val x: Int)` | `generated code cannot read the private property x` |
 | `@Bitpack data class P private constructor(...)` | `the constructor of P is private` |
 | `@Bitpack data class W(@Bits(16) val f: Float)` | `f is a Float, which is stored as all 32 of its IEEE 754 bits` |
+| `@Bitpack abstract class P(...)`, also `sealed` and `inner` | `needs a class that unpack() can construct, but P is abstract` |
+| `Outer.Inner` and `Outer_Inner` in one package | `would generate Outer_InnerDiff, which another class in this package already generates` |
 | A public class nesting an internal `@Bitpack` class | `Out is public, but its @Bitpack property inner has an internal type` |
 
 ### Differential testing
@@ -177,9 +180,9 @@ These now fail at the offending declaration, instead of as an error inside a gen
 `DifferentialTest` writes random classes, compiles them with the real processor and compiler, runs the
 generated code, and compares each result with a reference model in the test that shares no code with
 the generator: 48 `@Bitpack` layouts drawn from every supported type, and 40 `@FastDiff` classes of up to
-40 properties, so both `Int` and `Long` masks are covered. Breaking the generator on purpose (dropping the
+40 properties, so both `Int` and `Long` masks are covered. In an earlier version, breaking the generator on purpose (dropping the
 unsigned range check, the null code of nullable enums, sign extension, deep array equality, alias
-expansion or unsigned array equality) makes it fail.
+expansion or unsigned array equality) made it fail.
 
 ```sh
 ./gradlew --no-daemon build
