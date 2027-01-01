@@ -3,6 +3,16 @@
 Versions follow this rule: a bug or security fix increments `0.0.X`, and new functionality
 or new platform support increments `0.X.0`.
 
+## [0.3.3] - 2027-01-02
+
+### Fixed
+
+- `@FastDiff` on a data class with a private or protected constructor and `@ConsistentCopyVisibility` generated an
+  `applyDiff` that did not compile, because `copy` is as hidden as the constructor then. Such a class now gets
+  everything but `applyDiff`.
+- Generated code for a class or property marked `@Deprecated` repeated the warning at every use, which failed
+  builds that treat warnings as errors.
+
 ## [0.3.2] - 2026-12-24
 
 ### Fixed

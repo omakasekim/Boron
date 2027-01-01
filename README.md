@@ -39,8 +39,8 @@ plugins {
 }
 
 dependencies {
-    implementation("dev.omakasekim.boron:boron-annotations:0.3.2")
-    ksp("dev.omakasekim.boron:boron-processor:0.3.2")
+    implementation("dev.omakasekim.boron:boron-annotations:0.3.3")
+    ksp("dev.omakasekim.boron:boron-processor:0.3.3")
 }
 ```
 
@@ -56,7 +56,7 @@ For `@FastDiff class Foo`:
 | `FooDiff.PROPERTY_NAME`, `ALL` | A constant for each property's bit, plus `ALL`. |
 | `FooDiff.count` / `has` / `hasAny` / `hasAll` / `forEach` | Zero-allocation count, flag checks, and `inline` iteration over changed property names. |
 | `FooDiff.names(mask)` | Property names as a `List<String>`, for logging. This one allocates. |
-| `Foo.applyDiff(other, mask)` | Data classes only: a copy holding `other`'s value for each set bit. A `var` declared in the class body is carried across too; a body property that cannot be assigned keeps what the constructor gives it. |
+| `Foo.applyDiff(other, mask)` | Data classes only: a copy holding `other`'s value for each set bit. A `var` declared in the class body is carried across too; a body property that cannot be assigned keeps what the constructor gives it. Left out when `@ConsistentCopyVisibility` makes `copy` private or protected. |
 
 `@DiffIgnore` leaves a property out. Nested classes flatten their names, so `Outer.Inner` generates
 `Outer_InnerDiff`. Generic classes are supported, but not an inner class of a generic one.
