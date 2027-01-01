@@ -52,6 +52,7 @@ private const val FAST_DIFF = "dev.omakasekim.boron.FastDiff"
 private const val BITPACK = "dev.omakasekim.boron.Bitpack"
 private const val BITS = "dev.omakasekim.boron.Bits"
 private const val DIFF_IGNORE = "dev.omakasekim.boron.DiffIgnore"
+private const val CONSISTENT_COPY = "kotlin.ConsistentCopyVisibility"
 
 class BoronProcessorProvider : SymbolProcessorProvider {
     override fun create(environment: SymbolProcessorEnvironment): SymbolProcessor =
@@ -411,7 +412,7 @@ class BoronProcessor(
             .addFunction(diff.build())
             .addFunction(changed.build())
 
-        if (Modifier.DATA in declaration.modifiers) {
+        if (Modifier.DATA in declaration.modifiers && declaration.canBeCopied()) {
             val constructorParameters = declaration.primaryConstructor?.parameters
                 ?.mapNotNull { it.name?.asString() }
                 .orEmpty()
@@ -456,7 +457,22 @@ class BoronProcessor(
         write(output.build(), declaration)
     }
 
-    private fun write(output: FileSpec, declaration: KSClassDeclaration) {
+    /**
+     * Whether generated code can call the data class's `copy`. It is public whatever the constructor is, unless
+     * `@ConsistentCopyVisibility` makes the two the same.
+     */
+    private fun KSClassDeclaration.canBeCopied(): Boolean {
+        val constructor = primaryConstructor?.getVisibility()
+        val hidden = constructor == Visibility.PRIVATE || constructor == Visibility.PROTECTED
+        return !hidden || !hasAnnotation(CONSISTENT_COPY)
+    }
+
+    private fun write(source: FileSpec, declaration: KSClassDeclaration) {
+        // A deprecated class or property is the user's to warn about. Nobody can act on the same warning here, and
+        // it would fail a build that treats warnings as errors.
+        val output = source.toBuilder()
+            .addAnnotation(AnnotationSpec.builder(Suppress::class).addMember("%S", "DEPRECATION").build())
+            .build()
         try {
             output.writeTo(
                 codeGenerator,

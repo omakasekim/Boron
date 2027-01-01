@@ -13,9 +13,10 @@ import kotlin.test.assertTrue
 /** Shapes of classes that used to be compared wrongly or to break the generated file. */
 @OptIn(ExperimentalCompilerApi::class)
 class RobustnessTest {
-    private fun compile(source: String): JvmCompilationResult = KotlinCompilation().apply {
+    private fun compile(source: String, strict: Boolean = false): JvmCompilationResult = KotlinCompilation().apply {
         sources = listOf(SourceFile.kotlin("Input.kt", "package test\nimport dev.omakasekim.boron.*\n$source"))
         inheritClassPath = true
+        allWarningsAsErrors = strict
         messageOutputStream = OutputStream.nullOutputStream()
         kotlincArguments = listOf("-Xexplicit-api=warning")
         configureKsp { symbolProcessorProviders += BoronProcessorProvider() }
@@ -288,4 +289,42 @@ class RobustnessTest {
         }
         """,
     )
+
+    /** `copy` is as private as the constructor then, so there is nothing that `applyDiff` could call. */
+    @Test
+    fun aDataClassWithAPrivateCopyIsComparedButNotCopied() {
+        val body = """(val id: Int, val name: String) {
+            companion object { fun of(id: Int, name: String) = User(id, name) }
+        }
+        fun check() = require(User.of(1, "a").diffMask(User.of(1, "b")) == UserDiff.NAME)
+        """
+        assertRuns("@ConsistentCopyVisibility @FastDiff data class User private constructor$body")
+        assertRuns("@ConsistentCopyVisibility @FastDiff data class User protected constructor$body")
+    }
+
+    @Test
+    fun aDataClassWhoseCopyIsVisibleStillGetsApplyDiff() {
+        val check = """
+        fun check() {
+            val a = User.of(1, "a")
+            require(a.applyDiff(User.of(2, "b"), UserDiff.NAME) == User.of(1, "b"))
+        }
+        """
+        val body = "(val id: Int, val name: String) { companion object { fun of(id: Int, name: String) = User(id, name) } }"
+        assertRuns("@ExposedCopyVisibility @FastDiff data class User private constructor$body$check")
+        assertRuns("@ConsistentCopyVisibility @FastDiff data class User internal constructor$body$check")
+    }
+
+    /** The warning is for whoever uses the class. In generated code nobody can do anything about it. */
+    @Test
+    fun deprecatedClassesAndPropertiesPassABuildWithoutWarnings() {
+        val result = compile(
+            """
+            @Deprecated("use Account") @FastDiff @Bitpack
+            public data class User(@Bits(8) public val id: Int, @Deprecated("unused") public val on: Boolean)
+            """,
+            strict = true,
+        )
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
+    }
 }
